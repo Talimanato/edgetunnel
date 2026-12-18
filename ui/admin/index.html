@@ -1054,6 +1054,140 @@
 			font-size: 13px;
 		}
 
+		/* ===== Node List & Speed Test ===== */
+		.probe-bar {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			flex-wrap: wrap;
+		}
+
+		.probe-actions {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+		}
+
+		.probe-settings {
+			margin-top: 14px;
+			padding-top: 14px;
+			border-top: 1px solid var(--border);
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			flex-wrap: wrap;
+			font-size: 12.5px;
+			color: var(--ink-2);
+		}
+
+		.probe-settings-left {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+			flex-wrap: wrap;
+		}
+
+		.probe-status {
+			font-family: var(--font-mono);
+			font-size: 12px;
+			color: var(--ink-3);
+		}
+
+		.node-name-cell {
+			display: flex;
+			flex-direction: column;
+			gap: 4px;
+			min-width: 140px;
+		}
+
+		.node-title-line {
+			font-weight: 600;
+			color: var(--ink);
+			word-break: break-word;
+		}
+
+		.node-tags {
+			display: flex;
+			align-items: center;
+			gap: 4px;
+			flex-wrap: wrap;
+		}
+
+		.tag-mini {
+			display: inline-flex;
+			align-items: center;
+			padding: 1px 6px;
+			border-radius: 5px;
+			font-size: 10.5px;
+			font-weight: 600;
+			letter-spacing: 0.02em;
+			background: var(--surface-2);
+			color: var(--ink-2);
+			font-family: var(--font-mono);
+		}
+
+		.tag-mini.proto { background: var(--accent-soft); color: var(--accent); }
+		.tag-mini.chain { background: var(--warn-soft); color: var(--warn); }
+
+		.node-addr {
+			font-family: var(--font-mono);
+			font-size: 12px;
+			color: var(--ink);
+			white-space: nowrap;
+		}
+
+		.node-sub-meta {
+			font-family: var(--font-mono);
+			font-size: 11px;
+			color: var(--ink-3);
+			margin-top: 2px;
+		}
+
+		.speed-cell {
+			min-width: 108px;
+		}
+
+		.speed-val {
+			font-family: var(--font-mono);
+			font-size: 12.5px;
+			font-weight: 600;
+			color: var(--ink);
+		}
+
+		.speed-bar {
+			height: 4px;
+			border-radius: 99px;
+			background: var(--surface-2);
+			overflow: hidden;
+			margin-top: 5px;
+			max-width: 96px;
+		}
+
+		.speed-bar > i {
+			display: block;
+			height: 100%;
+			background: var(--ok);
+			border-radius: 99px;
+			transition: width 0.2s ease;
+		}
+
+		.node-row-ops {
+			display: flex;
+			align-items: center;
+			gap: 5px;
+			white-space: nowrap;
+		}
+
+		.btn-xs {
+			height: 26px;
+			padding: 0 8px;
+			font-size: 11.5px;
+			border-radius: 6px;
+		}
+
 		/* ===== Sticky Save Bar ===== */
 		.save-bar {
 			position: fixed;
@@ -1370,6 +1504,7 @@
 		</div>
 		<nav class="mobile-tabs" aria-label="移动端导航">
 			<button type="button" class="m-tab active" data-tab="overview">概览与订阅</button>
+			<button type="button" class="m-tab" data-tab="nodes">节点与测速</button>
 			<button type="button" class="m-tab" data-tab="subscription">优选与订阅</button>
 			<button type="button" class="m-tab" data-tab="node">节点与安全</button>
 			<button type="button" class="m-tab" data-tab="proxy">反代与出口</button>
@@ -1393,6 +1528,10 @@
 				<button type="button" class="nav-item active" data-tab="overview">
 					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
 					<span>概览与订阅</span>
+				</button>
+				<button type="button" class="nav-item" data-tab="nodes">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+					<span>节点与测速</span>
 				</button>
 				<button type="button" class="nav-item" data-tab="subscription">
 					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
@@ -1479,7 +1618,10 @@
 								<h2 class="card-title">订阅链接</h2>
 								<p class="card-sub">点击复制或扫码导入，修改配置后在客户端刷新订阅即可生效。</p>
 							</div>
-							<span class="badge accent mono" id="subNameBadge">edgetunnel</span>
+							<div class="toolbar-right">
+								<span class="badge accent mono" id="subNameBadge">edgetunnel</span>
+								<button type="button" class="btn btn-sm" id="gotoNodesBtn">查看节点与测速 →</button>
+							</div>
 						</div>
 						<div class="sub-list" id="subLinkList"></div>
 						<div class="extra-clients">
@@ -1498,6 +1640,99 @@
 							</div>
 						</div>
 						<div class="kv-grid" id="summaryGrid"></div>
+					</div>
+				</section>
+
+				<!-- ==================== VIEW 1.5: NODES & SPEEDTEST ==================== -->
+				<section class="view" id="view-nodes">
+					<div class="stats-grid">
+						<div class="stat-tile">
+							<div class="stat-label"><span>订阅节点数</span></div>
+							<div class="stat-value mono" id="nsTotal">—</div>
+							<div class="stat-sub" id="nsSource">等待加载</div>
+						</div>
+						<div class="stat-tile">
+							<div class="stat-label"><span>已测可用</span></div>
+							<div class="stat-value mono" id="nsAlive">—</div>
+							<div class="stat-sub" id="nsAvgLatency">尚未测延迟</div>
+						</div>
+						<div class="stat-tile">
+							<div class="stat-label"><span>最低延迟</span></div>
+							<div class="stat-value mono" id="nsBestLatency">—</div>
+							<div class="stat-sub" id="nsBestNode">—</div>
+						</div>
+						<div class="stat-tile">
+							<div class="stat-label"><span>当前 Worker 实测</span></div>
+							<div class="stat-value mono" id="nsSelfSpeed">未测试</div>
+							<div class="stat-sub" id="nsSelfMeta">直连本机下载测速</div>
+						</div>
+					</div>
+
+					<div class="card">
+						<div class="card-body">
+							<div class="probe-bar">
+								<div class="probe-actions">
+									<button type="button" class="btn btn-primary" id="btnTestAllLatency">全部测延迟</button>
+									<button type="button" class="btn" id="btnTestAllSpeed">全部测速度</button>
+									<button type="button" class="btn" id="btnTestSelfWorker">测当前 Worker 速度</button>
+									<button type="button" class="btn" id="btnSaveFastNodes" disabled>将可用节点写入 ADD.txt</button>
+								</div>
+								<span class="probe-status" id="probeStatusText">就绪</span>
+							</div>
+
+							<div class="probe-settings">
+								<div class="probe-settings-left">
+									<label for="probeModeSelect" style="font-weight:500">节点测速方式</label>
+									<select class="select" id="probeModeSelect" style="width:auto;height:30px;font-size:12.5px">
+										<option value="cf">浏览器直测 CF 节点（延迟 + 下载速度，自动回退）</option>
+										<option value="tls">浏览器直连 HTTPS 握手（仅延迟，免第三方）</option>
+										<option value="tcp">Worker 边缘 TCP 探活（仅测端口可达）</option>
+									</select>
+									<span id="probeHostWrap" style="display:inline-flex;align-items:center;gap:6px">
+										<label for="probeHostInput">泛解析测速域</label>
+										<input type="text" class="input mono" id="probeHostInput" value="ns.psb.kdns.fr" style="width:165px;height:30px;font-size:12px">
+									</span>
+								</div>
+								<span style="color:var(--ink-3)">单节点测速默认下载 10 MB（最多 8 秒）</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="card">
+						<div class="card-head">
+							<div>
+								<h2 class="card-title">当前订阅节点列表 <span class="badge mono" id="nodesCountBadge" style="margin-left:6px">0</span></h2>
+								<p class="card-sub">实时读取当前订阅下发的所有节点，可单独测延迟、测下载速度、复制链接或扫码导入。</p>
+							</div>
+							<div class="toolbar-right">
+								<input type="search" class="input" id="nodeSearchInput" placeholder="搜索备注 / 地址 / 机房" style="width:185px;height:32px;font-size:12.5px">
+								<select class="select" id="nodeSortSelect" style="width:auto;height:32px;font-size:12.5px">
+									<option value="default">默认顺序</option>
+									<option value="latency">延迟从低到高</option>
+									<option value="speed">下载速度从高到低</option>
+									<option value="alive">仅显示已测可用</option>
+								</select>
+								<button type="button" class="btn btn-sm" id="reloadNodesBtn">刷新列表</button>
+							</div>
+						</div>
+						<div class="table-wrap">
+							<table class="log-table">
+								<thead>
+									<tr>
+										<th style="width:40px">#</th>
+										<th>节点名称</th>
+										<th>连接地址</th>
+										<th>机房</th>
+										<th>延迟</th>
+										<th>下载速度</th>
+										<th style="text-align:right">操作</th>
+									</tr>
+								</thead>
+								<tbody id="nodesTableBody">
+									<tr><td colspan="7" class="empty-state">切换到此页时自动加载订阅节点...</td></tr>
+								</tbody>
+							</table>
+						</div>
 					</div>
 				</section>
 
@@ -2569,6 +2804,7 @@
 			 * ===================================================================== */
 			const TAB_META = {
 				overview: { title: '概览与订阅', desc: '快速复制客户端订阅链接，查看当前节点状态与关键配置。' },
+				nodes: { title: '节点与测速', desc: '查看当前订阅下发的全部节点，支持延迟测试、真实下载测速与快速筛选导出。' },
 				subscription: { title: '优选与订阅', desc: '管理优选 IP 来源、自定义 ADD.txt 列表以及订阅转换参数。' },
 				node: { title: '节点与安全', desc: '配置入站协议、传输层参数、浏览器指纹、ALPN 与 ECH 安全选项。' },
 				proxy: { title: '反代与出口', desc: '配置 ProxyIP 反代或 SOCKS5 / HTTP / HTTPS / TURN / SSTP 链式代理。' },
@@ -2599,6 +2835,13 @@
 				cfInfo: null,
 				version: null,
 				logs: [],
+				nodes: [],
+				nodesLoaded: false,
+				nodesMeta: null,
+				dnsCache: new Map(),
+				latencyRun: null,
+				speedRun: null,
+				selfSpeedTesting: false,
 				addText: '',
 				originalAddText: '',
 				addLoaded: false,
@@ -2755,6 +2998,9 @@
 				document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${tab}`));
 				document.querySelectorAll('.nav-item, .m-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
 
+				if (tab === 'nodes' && !state.nodesLoaded) {
+					loadNodes();
+				}
 				if (tab === 'subscription' && state.ipMode === 'custom' && !state.addLoaded) {
 					loadAddTxt();
 				}
@@ -2777,6 +3023,7 @@
 					const cfg = await res.json();
 					state.config = cfg;
 					state.originalConfig = JSON.parse(JSON.stringify(cfg));
+					state.nodesLoaded = false;
 					clearDirty();
 					renderAll();
 
@@ -2801,6 +3048,9 @@
 							}).catch(() => { });
 					}
 
+					if (state.activeTab === 'nodes') {
+						loadNodes();
+					}
 					if (state.ipMode === 'custom') {
 						loadAddTxt();
 					}
@@ -3888,6 +4138,619 @@
 				$('logTypeFilter').addEventListener('change', renderLogs);
 				$('logSearchInput').addEventListener('input', renderLogs);
 				$('reloadLogsBtn').addEventListener('click', () => { loadLogs(); toast('日志已刷新', 'ok'); });
+
+				// Nodes & Speedtest controls
+				$('gotoNodesBtn').addEventListener('click', () => switchTab('nodes'));
+				$('reloadNodesBtn').addEventListener('click', () => loadNodes(true));
+				$('nodeSearchInput').addEventListener('input', renderNodesTable);
+				$('nodeSortSelect').addEventListener('change', renderNodesTable);
+
+				try {
+					const savedProbe = localStorage.getItem('edt_probe_host');
+					if (savedProbe) $('probeHostInput').value = savedProbe;
+				} catch { }
+				$('probeHostInput').addEventListener('change', () => {
+					const v = $('probeHostInput').value.trim().replace(/^https?:\/\//i, '').split('/')[0] || 'ns.psb.kdns.fr';
+					$('probeHostInput').value = v;
+					try { localStorage.setItem('edt_probe_host', v); } catch { }
+				});
+				$('probeModeSelect').addEventListener('change', () => {
+					$('probeHostWrap').style.display = $('probeModeSelect').value === 'cf' ? 'inline-flex' : 'none';
+				});
+
+				$('btnTestAllLatency').addEventListener('click', () => {
+					if (state.latencyRun) stopLatencyBatch();
+					else runBatchLatency();
+				});
+				$('btnTestAllSpeed').addEventListener('click', () => {
+					if (state.speedRun) stopSpeedBatch();
+					else runBatchSpeed();
+				});
+				$('btnTestSelfWorker').addEventListener('click', runSelfWorkerSpeedTest);
+				$('btnSaveFastNodes').addEventListener('click', savePassingNodesToAddTxt);
+			}
+
+			/* =====================================================================
+			 * Node List & Speed Test Engine
+			 * ===================================================================== */
+			const IPV4_RE = /^(25[0-5]|2[0-4]\d|[01]?\d\d?)(\.(25[0-5]|2[0-4]\d|[01]?\d\d?)){3}$/;
+
+			function stripBrackets(addr) {
+				return String(addr || '').trim().replace(/^\[|\]$/g, '');
+			}
+
+			function isIPv4Str(addr) {
+				return IPV4_RE.test(stripBrackets(addr));
+			}
+
+			function isIPv6Str(addr) {
+				const s = stripBrackets(addr);
+				return s.includes(':') && /^[0-9a-fA-F:]+$/.test(s);
+			}
+
+			function ipv4ToHex(ip) {
+				return ip.split('.').map(p => Number(p).toString(16).padStart(2, '0')).join('').toUpperCase();
+			}
+
+			function buildCfProbeUrl(ip, port, path, extraParams = {}) {
+				const cleanIp = stripBrackets(ip);
+				const probeHost = ($('probeHostInput').value || 'ns.psb.kdns.fr').trim();
+				const label = isIPv4Str(cleanIp) ? ipv4ToHex(cleanIp) : cleanIp.toLowerCase().replace(/:/g, '-');
+				const qs = new URLSearchParams({ _t: String(Date.now()), ...extraParams });
+				return `https://${label}.${probeHost}:${port}/${path}?${qs.toString()}`;
+			}
+
+			async function resolveNodeIp(node, signal) {
+				const clean = stripBrackets(node.address);
+				if (isIPv4Str(clean) || isIPv6Str(clean)) {
+					node.resolvedIp = clean;
+					return clean;
+				}
+				if (node.resolvedIp) return node.resolvedIp;
+				if (state.dnsCache.has(clean)) {
+					const cached = state.dnsCache.get(clean);
+					node.resolvedIp = cached;
+					return cached;
+				}
+				try {
+					const res = await fetch(`/admin/resolve?host=${encodeURIComponent(clean)}`, { signal, cache: 'no-store' });
+					const data = await res.json();
+					const ip = (data?.ipv4?.[0]) || (data?.ipv6?.[0]) || null;
+					state.dnsCache.set(clean, ip);
+					node.resolvedIp = ip;
+					return ip;
+				} catch {
+					return null;
+				}
+			}
+
+			async function fetchWithAbortTimeout(url, options = {}, timeoutMs = 4500, parentRun = null) {
+				const ctrl = new AbortController();
+				if (parentRun) {
+					if (parentRun.stopped) { ctrl.abort(); throw new Error('已取消'); }
+					parentRun.controllers.add(ctrl);
+				}
+				const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+				try {
+					return await fetch(url, { ...options, signal: ctrl.signal });
+				} finally {
+					clearTimeout(timer);
+					if (parentRun) parentRun.controllers.delete(ctrl);
+				}
+			}
+
+			async function loadNodes(showToastMsg = false) {
+				stopLatencyBatch();
+				stopSpeedBatch();
+				$('nodesTableBody').innerHTML = '<tr><td colspan="7" class="empty-state">正在读取订阅节点列表...</td></tr>';
+				try {
+					const res = await fetch('/admin/nodes.json?_t=' + Date.now(), { cache: 'no-store' });
+					if (!res.ok) throw new Error('HTTP ' + res.status);
+					const data = await res.json();
+					if (!data.success) throw new Error(data.error || '加载失败');
+					state.nodesMeta = data;
+					state.nodesLoaded = true;
+					state.nodes = (data.nodes || []).map(n => ({
+						...n,
+						resolvedIp: (isIPv4Str(n.address) || isIPv6Str(n.address)) ? stripBrackets(n.address) : null,
+						colo: '',
+						latencyState: 'idle', // idle | testing | ok | failed
+						latencyMs: null,
+						latencyMethod: '',
+						latencyError: '',
+						speedState: 'idle', // idle | testing | ok | failed
+						speedMBps: null,
+						speedMbps: null,
+						speedError: ''
+					}));
+					updateNodeStats();
+					renderNodesTable();
+					if (showToastMsg) toast(`已加载 ${state.nodes.length} 个订阅节点`, 'ok');
+				} catch (err) {
+					$('nodesTableBody').innerHTML = `<tr><td colspan="7" class="empty-state">加载节点列表失败：${escapeHtml(err.message)}</td></tr>`;
+					toast('读取节点列表失败：' + err.message, 'err');
+				}
+			}
+
+			function updateNodeStats() {
+				const total = state.nodes.length;
+				$('nsTotal').textContent = `${total} 个`;
+				$('nodesCountBadge').textContent = String(total);
+				const srcMap = { random: '随机优选', custom: '自定义 ADD.txt', generator: '外部订阅生成器' };
+				const meta = state.nodesMeta;
+				$('nsSource').textContent = meta
+					? `${srcMap[meta.source] || meta.source} · ${(meta.protocol || '').toUpperCase()} / ${(meta.transport || '').toUpperCase()}`
+					: '—';
+
+				const alive = state.nodes.filter(n => n.latencyState === 'ok' && Number.isFinite(n.latencyMs));
+				const tested = state.nodes.filter(n => n.latencyState === 'ok' || n.latencyState === 'failed');
+				$('nsAlive').textContent = tested.length ? `${alive.length} / ${tested.length}` : '—';
+				if (alive.length) {
+					const avg = Math.round(alive.reduce((s, n) => s + n.latencyMs, 0) / alive.length);
+					$('nsAvgLatency').textContent = `平均延迟 ${avg} ms`;
+					const best = alive.reduce((a, b) => a.latencyMs <= b.latencyMs ? a : b);
+					$('nsBestLatency').textContent = `${best.latencyMs} ms`;
+					$('nsBestNode').textContent = [best.colo, best.name].filter(Boolean).join(' · ');
+				} else {
+					$('nsAvgLatency').textContent = tested.length ? '全部超时或不可达' : '尚未测延迟';
+					$('nsBestLatency').textContent = '—';
+					$('nsBestNode').textContent = '—';
+				}
+
+				const exportable = state.nodes.filter(n => !n.isExternal && n.latencyState === 'ok');
+				$('btnSaveFastNodes').disabled = exportable.length === 0;
+			}
+
+			function renderLatencyCell(n) {
+				if (n.latencyState === 'testing') return '<span class="badge accent">测延迟中...</span>';
+				if (n.latencyState === 'ok' && Number.isFinite(n.latencyMs)) {
+					const cls = n.latencyMs <= 120 ? 'ok' : (n.latencyMs <= 260 ? 'warn' : 'danger');
+					const methodTag = n.latencyMethod ? `<div class="node-sub-meta">${escapeHtml(n.latencyMethod)}</div>` : '';
+					return `<span class="badge ${cls} mono">${n.latencyMs} ms</span>${methodTag}`;
+				}
+				if (n.latencyState === 'failed') {
+					return `<span class="badge danger" title="${escapeHtml(n.latencyError || '连接超时')}">不可达</span>`;
+				}
+				return '<span style="color:var(--ink-3)">—</span>';
+			}
+
+			function renderSpeedCell(n) {
+				if (n.speedState === 'testing') {
+					const live = Number.isFinite(n.speedMBps) ? `${n.speedMBps.toFixed(2)} MB/s` : '测速中...';
+					const pct = Number.isFinite(n.speedMBps) ? Math.min(100, (n.speedMBps / 25) * 100) : 25;
+					return `<div class="speed-cell"><div class="speed-val" style="color:var(--accent)">${live}</div><div class="speed-bar"><i style="width:${pct.toFixed(0)}%;background:var(--accent)"></i></div></div>`;
+				}
+				if (n.speedState === 'ok' && Number.isFinite(n.speedMBps)) {
+					const pct = Math.min(100, (n.speedMBps / 25) * 100);
+					return `<div class="speed-cell"><div class="speed-val">${n.speedMBps.toFixed(2)} MB/s</div><div class="node-sub-meta">${n.speedMbps.toFixed(1)} Mbps</div><div class="speed-bar"><i style="width:${pct.toFixed(0)}%"></i></div></div>`;
+				}
+				if (n.speedState === 'failed') {
+					return `<span class="badge danger" title="${escapeHtml(n.speedError || '测速失败')}">失败</span>`;
+				}
+				return '<span style="color:var(--ink-3)">—</span>';
+			}
+
+			function renderNodesTable() {
+				const kw = ($('nodeSearchInput').value || '').trim().toLowerCase();
+				const sortBy = $('nodeSortSelect').value;
+
+				let rows = state.nodes.filter(n => {
+					if (sortBy === 'alive' && n.latencyState !== 'ok') return false;
+					if (kw) {
+						const hay = `${n.name} ${n.address} ${n.port} ${n.colo} ${n.resolvedIp || ''} ${n.protocol}`.toLowerCase();
+						if (!hay.includes(kw)) return false;
+					}
+					return true;
+				});
+
+				if (sortBy === 'latency') {
+					rows = rows.slice().sort((a, b) => {
+						const la = a.latencyState === 'ok' ? a.latencyMs : Infinity;
+						const lb = b.latencyState === 'ok' ? b.latencyMs : Infinity;
+						return la - lb || a.index - b.index;
+					});
+				} else if (sortBy === 'speed') {
+					rows = rows.slice().sort((a, b) => {
+						const sa = a.speedState === 'ok' ? a.speedMBps : -1;
+						const sb = b.speedState === 'ok' ? b.speedMBps : -1;
+						return sb - sa || a.index - b.index;
+					});
+				}
+
+				const tbody = $('nodesTableBody');
+				if (!rows.length) {
+					tbody.innerHTML = `<tr><td colspan="7" class="empty-state">${state.nodes.length ? '没有符合筛选条件的节点' : '当前订阅暂无节点'}</td></tr>`;
+					return;
+				}
+
+				tbody.innerHTML = rows.map(n => `
+					<tr data-node-idx="${n.index}">
+						<td class="mono" style="color:var(--ink-3)">${n.index}</td>
+						<td>
+							<div class="node-name-cell">
+								<div class="node-title-line">${escapeHtml(n.name)}</div>
+								<div class="node-tags">
+									<span class="tag-mini proto">${escapeHtml((n.protocol || '').toUpperCase())}</span>
+									<span class="tag-mini">${escapeHtml((n.transport || '').toUpperCase())}</span>
+									${n.chainProxy ? `<span class="tag-mini chain">${escapeHtml(n.chainProxy)}</span>` : ''}
+									${n.isExternal ? '<span class="tag-mini">外部</span>' : ''}
+								</div>
+							</div>
+						</td>
+						<td>
+							<div class="node-addr">${escapeHtml(n.address)}:${escapeHtml(n.port)}</div>
+							${n.resolvedIp && n.resolvedIp !== stripBrackets(n.address) ? `<div class="node-sub-meta">IP: ${escapeHtml(n.resolvedIp)}</div>` : ''}
+						</td>
+						<td>${n.colo ? `<span class="badge mono">${escapeHtml(n.colo)}</span>` : '<span style="color:var(--ink-3)">—</span>'}</td>
+						<td>${renderLatencyCell(n)}</td>
+						<td>${renderSpeedCell(n)}</td>
+						<td>
+							<div class="node-row-ops" style="justify-content:flex-end">
+								<button type="button" class="btn btn-xs" data-op="latency" data-idx="${n.index}">延迟</button>
+								<button type="button" class="btn btn-xs" data-op="speed" data-idx="${n.index}">测速</button>
+								<button type="button" class="btn btn-xs" data-op="copy" data-idx="${n.index}">复制</button>
+								<button type="button" class="btn btn-xs" data-op="qr" data-idx="${n.index}">码</button>
+							</div>
+						</td>
+					</tr>
+				`).join('');
+
+				tbody.querySelectorAll('button[data-op]').forEach(btn => {
+					btn.addEventListener('click', () => {
+						const idx = Number(btn.dataset.idx);
+						const node = state.nodes.find(x => x.index === idx);
+						if (!node) return;
+						const op = btn.dataset.op;
+						if (op === 'copy') copyText(node.link, `已复制节点「${node.name}」`);
+						else if (op === 'qr') openQrModal(node.name, node.link);
+						else if (op === 'latency') testSingleLatency(node);
+						else if (op === 'speed') testSingleSpeed(node);
+					});
+				});
+			}
+
+			async function probeSingleLatency(node, run = null) {
+				const mode = $('probeModeSelect').value;
+				const port = node.port || '443';
+				const cleanAddr = stripBrackets(node.address);
+				if (!cleanAddr) throw new Error('地址为空');
+
+				// Mode 1: Worker TCP Ping
+				if (mode === 'tcp') {
+					const res = await fetchWithAbortTimeout(`/admin/ping?host=${encodeURIComponent(cleanAddr)}&port=${encodeURIComponent(port)}`, { cache: 'no-store' }, 6000, run);
+					const data = await res.json();
+					if (!data.success) throw new Error(data.error || 'TCP 不可达');
+					return { ms: data.latency, colo: '', method: 'Worker TCP' };
+				}
+
+				// Mode 2: Browser HTTPS handshake timing (no third-party domain)
+				if (mode === 'tls') {
+					if (!isIPv4Str(cleanAddr) && !isIPv6Str(cleanAddr)) {
+						const t0 = performance.now();
+						await fetchWithAbortTimeout(`https://${cleanAddr}:${port}/cdn-cgi/trace?_t=${Date.now()}`, {
+							method: 'HEAD', mode: 'no-cors', cache: 'no-store', referrerPolicy: 'no-referrer'
+						}, 4500, run);
+						return { ms: Math.max(1, Math.round(performance.now() - t0)), colo: '', method: 'HTTPS 握手' };
+					}
+					const res = await fetchWithAbortTimeout(`/admin/ping?host=${encodeURIComponent(cleanAddr)}&port=${encodeURIComponent(port)}`, { cache: 'no-store' }, 5500, run);
+					const data = await res.json();
+					if (!data.success) throw new Error(data.error || '不可达');
+					return { ms: data.latency, colo: '', method: 'Worker TCP' };
+				}
+
+				// Mode 3 (default): CF Edge Direct Probe via wildcard domain -> fallback to HTTPS handshake -> fallback to TCP ping
+				const ip = await resolveNodeIp(node);
+				if (ip) {
+					try {
+						const probeUrl = buildCfProbeUrl(ip, port, 'ip.json');
+						// Warm up TCP+TLS connection via OPTIONS, then measure GET RTT
+						try {
+							await fetchWithAbortTimeout(probeUrl, { method: 'OPTIONS', cache: 'no-store' }, 3500, run);
+						} catch { }
+						const t0 = performance.now();
+						const res = await fetchWithAbortTimeout(probeUrl, { method: 'GET', cache: 'no-store' }, 4000, run);
+						if (res.ok) {
+							const data = await res.json().catch(() => ({}));
+							const ms = Math.max(1, Math.round(performance.now() - t0));
+							return { ms, colo: data.colo || '', method: 'CF 实测' };
+						}
+					} catch (e) {
+						if (run?.stopped) throw e;
+					}
+				}
+
+				// Fallback 1: Direct browser HTTPS handshake for domain nodes
+				if (!isIPv4Str(cleanAddr) && !isIPv6Str(cleanAddr)) {
+					try {
+						const t0 = performance.now();
+						await fetchWithAbortTimeout(`https://${cleanAddr}:${port}/cdn-cgi/trace?_t=${Date.now()}`, {
+							method: 'HEAD', mode: 'no-cors', cache: 'no-store', referrerPolicy: 'no-referrer'
+						}, 4000, run);
+						return { ms: Math.max(1, Math.round(performance.now() - t0)), colo: '', method: 'HTTPS 握手' };
+					} catch (e) {
+						if (run?.stopped) throw e;
+					}
+				}
+
+				// Fallback 2: Worker edge TCP ping
+				const res = await fetchWithAbortTimeout(`/admin/ping?host=${encodeURIComponent(cleanAddr)}&port=${encodeURIComponent(port)}`, { cache: 'no-store' }, 5000, run);
+				const data = await res.json();
+				if (data && data.success) {
+					return { ms: data.latency, colo: '', method: 'Worker TCP' };
+				}
+				throw new Error(data?.error || '连接超时或不可达');
+			}
+
+			async function testSingleLatency(node, run = null) {
+				if (node.latencyState === 'testing') return;
+				node.latencyState = 'testing';
+				node.latencyError = '';
+				renderNodesTable();
+				try {
+					const r = await probeSingleLatency(node, run);
+					if (run?.stopped) { node.latencyState = 'idle'; return; }
+					node.latencyState = 'ok';
+					node.latencyMs = r.ms;
+					node.latencyMethod = r.method;
+					if (r.colo) node.colo = r.colo;
+				} catch (err) {
+					node.latencyState = run?.stopped ? 'idle' : 'failed';
+					node.latencyError = err?.message || '超时';
+				} finally {
+					updateNodeStats();
+					renderNodesTable();
+				}
+			}
+
+			async function probeDownloadStream(url, maxMs, run, onTick) {
+				const ctrl = new AbortController();
+				if (run) {
+					if (run.stopped) { ctrl.abort(); throw new Error('已停止'); }
+					run.controllers.add(ctrl);
+				}
+				let timedOut = false;
+				const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, maxMs);
+				const tReq = performance.now();
+				let ttfb = 0, totalBytes = 0, tStart = 0;
+				let ticker = null;
+
+				const calcMBps = () => {
+					const sec = Math.max(0.05, (performance.now() - tStart) / 1000);
+					return (totalBytes / 1048576) / sec;
+				};
+
+				try {
+					const res = await fetch(url, { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+					if (!res.ok) throw new Error('HTTP ' + res.status);
+					ttfb = Math.max(1, Math.round(performance.now() - tReq));
+					tStart = performance.now();
+					ticker = setInterval(() => {
+						if (totalBytes > 0 && onTick) onTick(calcMBps(), ttfb);
+					}, 250);
+
+					if (res.body && res.body.getReader) {
+						const reader = res.body.getReader();
+						while (true) {
+							const { done, value } = await reader.read();
+							if (done) break;
+							totalBytes += value.byteLength;
+							if (performance.now() - tStart >= maxMs) {
+								try { await reader.cancel(); } catch { }
+								break;
+							}
+						}
+					} else {
+						const buf = await res.arrayBuffer();
+						totalBytes = buf.byteLength;
+					}
+				} catch (err) {
+					if (!timedOut || totalBytes === 0) throw err;
+				} finally {
+					clearTimeout(timer);
+					if (ticker) clearInterval(ticker);
+					if (run) run.controllers.delete(ctrl);
+				}
+
+				if (totalBytes <= 0) throw new Error('未收到测速数据');
+				const mbpsBytes = calcMBps();
+				return { speedMBps: mbpsBytes, speedMbps: mbpsBytes * 8, ttfb, totalBytes };
+			}
+
+			async function testSingleSpeed(node, run = null) {
+				if (node.speedState === 'testing') return;
+				node.speedState = 'testing';
+				node.speedMBps = null;
+				node.speedError = '';
+				renderNodesTable();
+				try {
+					const cleanAddr = stripBrackets(node.address);
+					const selfHost = (state.config?.HOST || location.hostname).toLowerCase();
+					let url = '';
+					if (cleanAddr.toLowerCase() === selfHost || cleanAddr === location.hostname) {
+						url = `/admin/speedtest?bytes=10000000&_t=${Date.now()}`;
+					} else {
+						const ip = await resolveNodeIp(node);
+						if (!ip) throw new Error('无法解析节点 IP');
+						url = buildCfProbeUrl(ip, node.port || '443', '__down', { bytes: '10000000' });
+					}
+					const res = await probeDownloadStream(url, 8000, run, (liveMBps) => {
+						node.speedMBps = liveMBps;
+						node.speedMbps = liveMBps * 8;
+						renderNodesTable();
+					});
+					if (run?.stopped) { node.speedState = 'idle'; return; }
+					node.speedState = 'ok';
+					node.speedMBps = res.speedMBps;
+					node.speedMbps = res.speedMbps;
+					if (node.latencyState !== 'ok' && res.ttfb) {
+						node.latencyState = 'ok';
+						node.latencyMs = res.ttfb;
+						node.latencyMethod = '测速 TTFB';
+					}
+				} catch (err) {
+					node.speedState = run?.stopped ? 'idle' : 'failed';
+					node.speedError = err?.message || '测速失败';
+				} finally {
+					updateNodeStats();
+					renderNodesTable();
+				}
+			}
+
+			async function runWorkerPool(items, concurrency, taskFn) {
+				let cursor = 0;
+				const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+					while (cursor < items.length) {
+						const item = items[cursor++];
+						await taskFn(item);
+					}
+				});
+				await Promise.all(workers);
+			}
+
+			function stopLatencyBatch() {
+				if (!state.latencyRun) return;
+				state.latencyRun.stopped = true;
+				state.latencyRun.controllers.forEach(c => { try { c.abort(); } catch { } });
+				state.latencyRun = null;
+				$('btnTestAllLatency').textContent = '全部测延迟';
+				$('btnTestAllLatency').className = 'btn btn-primary';
+				$('probeStatusText').textContent = '已停止测延迟';
+			}
+
+			async function runBatchLatency() {
+				if (!state.nodes.length) { toast('当前没有可测试的节点', 'warn'); return; }
+				stopSpeedBatch();
+				const run = { stopped: false, controllers: new Set(), done: 0, total: state.nodes.length };
+				state.latencyRun = run;
+				$('btnTestAllLatency').textContent = '停止测延迟';
+				$('btnTestAllLatency').className = 'btn btn-danger';
+				$('probeStatusText').textContent = `测延迟中 0 / ${run.total}`;
+
+				await runWorkerPool(state.nodes, 6, async (node) => {
+					if (run.stopped) return;
+					await testSingleLatency(node, run);
+					if (!run.stopped) {
+						run.done++;
+						$('probeStatusText').textContent = `测延迟中 ${run.done} / ${run.total}`;
+					}
+				});
+
+				if (state.latencyRun === run) {
+					state.latencyRun = null;
+					$('btnTestAllLatency').textContent = '全部测延迟';
+					$('btnTestAllLatency').className = 'btn btn-primary';
+					const okCount = state.nodes.filter(n => n.latencyState === 'ok').length;
+					$('probeStatusText').textContent = `延迟测试完成 · ${okCount} / ${run.total} 可用`;
+					toast(`延迟测试完成：${okCount} / ${run.total} 个节点可用`, okCount ? 'ok' : 'warn');
+				}
+			}
+
+			function stopSpeedBatch() {
+				if (!state.speedRun) return;
+				state.speedRun.stopped = true;
+				state.speedRun.controllers.forEach(c => { try { c.abort(); } catch { } });
+				state.speedRun = null;
+				$('btnTestAllSpeed').textContent = '全部测速度';
+				$('btnTestAllSpeed').className = 'btn';
+				$('probeStatusText').textContent = '已停止下载测速';
+			}
+
+			async function runBatchSpeed() {
+				if (!state.nodes.length) { toast('当前没有可测速的节点', 'warn'); return; }
+				stopLatencyBatch();
+				// Prioritize alive nodes if latency was tested, otherwise test all
+				const alive = state.nodes.filter(n => n.latencyState === 'ok');
+				const targets = alive.length ? alive : state.nodes;
+				const run = { stopped: false, controllers: new Set(), done: 0, total: targets.length };
+				state.speedRun = run;
+				$('btnTestAllSpeed').textContent = '停止测速';
+				$('btnTestAllSpeed').className = 'btn btn-danger';
+				$('probeStatusText').textContent = `下载测速中 0 / ${run.total}`;
+
+				await runWorkerPool(targets, 2, async (node) => {
+					if (run.stopped) return;
+					await testSingleSpeed(node, run);
+					if (!run.stopped) {
+						run.done++;
+						$('probeStatusText').textContent = `下载测速中 ${run.done} / ${run.total}`;
+					}
+				});
+
+				if (state.speedRun === run) {
+					state.speedRun = null;
+					$('btnTestAllSpeed').textContent = '全部测速度';
+					$('btnTestAllSpeed').className = 'btn';
+					const okCount = targets.filter(n => n.speedState === 'ok').length;
+					$('probeStatusText').textContent = `下载测速完成 · ${okCount} / ${run.total} 成功`;
+					toast(`下载测速完成：${okCount} / ${run.total} 成功`, okCount ? 'ok' : 'warn');
+				}
+			}
+
+			async function runSelfWorkerSpeedTest() {
+				if (state.selfSpeedTesting) return;
+				state.selfSpeedTesting = true;
+				const btn = $('btnTestSelfWorker');
+				btn.disabled = true;
+				btn.textContent = '正在测速...';
+				$('nsSelfSpeed').textContent = '测速中...';
+				$('nsSelfMeta').textContent = '正在直连本机 Worker 下载 10 MB';
+				try {
+					const res = await probeDownloadStream(`/admin/speedtest?bytes=10000000&_t=${Date.now()}`, 8000, null, (liveMBps, ttfb) => {
+						$('nsSelfSpeed').textContent = `${liveMBps.toFixed(2)} MB/s`;
+						$('nsSelfMeta').textContent = `${(liveMBps * 8).toFixed(1)} Mbps · TTFB ${ttfb} ms`;
+					});
+					$('nsSelfSpeed').textContent = `${res.speedMBps.toFixed(2)} MB/s`;
+					$('nsSelfMeta').textContent = `${res.speedMbps.toFixed(1)} Mbps · TTFB ${res.ttfb} ms`;
+					toast(`当前 Worker 实测：${res.speedMBps.toFixed(2)} MB/s（${res.speedMbps.toFixed(1)} Mbps）`, 'ok');
+				} catch (err) {
+					$('nsSelfSpeed').textContent = '测速失败';
+					$('nsSelfMeta').textContent = err?.message || '请稍后重试';
+					toast('本机 Worker 测速失败：' + (err?.message || err), 'err');
+				} finally {
+					state.selfSpeedTesting = false;
+					btn.disabled = false;
+					btn.textContent = '测当前 Worker 速度';
+				}
+			}
+
+			async function savePassingNodesToAddTxt() {
+				const passing = state.nodes
+					.filter(n => !n.isExternal && n.latencyState === 'ok')
+					.sort((a, b) => {
+						const sa = a.speedState === 'ok' ? a.speedMBps : -1;
+						const sb = b.speedState === 'ok' ? b.speedMBps : -1;
+						if (sa !== sb) return sb - sa;
+						return (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity);
+					});
+				if (!passing.length) { toast('没有可导出的可用节点', 'warn'); return; }
+				if (!confirm(`共筛选出 ${passing.length} 个已测可用节点（按速度/延迟排序）。\n是否写入自定义列表 ADD.txt 并切换到自定义优选模式？`)) return;
+
+				const lines = passing.map(n => {
+					const addrPort = `${n.address}:${n.port}`;
+					const tag = n.colo ? `${n.colo}-${n.latencyMs}ms` : `${n.name}`;
+					return n.rawEntry && n.rawEntry.includes('#') ? n.rawEntry : `${addrPort}#${tag}`;
+				}).join('\n');
+
+				try {
+					const rAdd = await fetch('/admin/ADD.txt', { method: 'POST', body: lines });
+					if (!rAdd.ok) throw new Error('保存 ADD.txt 失败');
+					const nextCfg = JSON.parse(JSON.stringify(state.config));
+					nextCfg.优选订阅生成.local = true;
+					nextCfg.优选订阅生成.本地IP库.随机IP = false;
+					const rCfg = await fetch('/admin/config.json', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify(nextCfg)
+					});
+					if (!rCfg.ok) throw new Error('切换优选模式失败');
+					state.addText = lines;
+					state.originalAddText = lines;
+					state.addLoaded = true;
+					toast(`已将 ${passing.length} 个优选节点保存至 ADD.txt`, 'ok');
+					await loadAllData(false);
+				} catch (err) {
+					toast('写入失败：' + err.message, 'err');
+				}
 			}
 
 			bindEvents();
