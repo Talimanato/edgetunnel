@@ -4219,16 +4219,26 @@
 				return ($('probeHostInput').value || 'ns.psb.kdns.fr').trim() || 'ns.psb.kdns.fr';
 			}
 
-			function buildCfProbeUrl(ip, port, path, extraParams = {}) {
+			function buildCfProbeTarget(ip, port, path, extraParams = {}) {
 				const cleanIp = stripBrackets(ip);
+				const rawPort = String(port || '443');
+				const fallback443 = !CF_TLS_PORTS.has(rawPort);
+				const probePort = fallback443 ? '443' : rawPort;
 				const probeHost = getActiveProbeHost();
-				const probePort = CF_TLS_PORTS.has(String(port)) ? String(port) : '443';
 				const label = isIPv4Str(cleanIp) ? ipv4ToHex(cleanIp) : cleanIp.toLowerCase().replace(/:/g, '-');
 				const qs = new URLSearchParams({ _t: String(Date.now()), ...extraParams });
-				return `https://${label}.${probeHost}:${probePort}/${path}?${qs.toString()}`;
+				return {
+					url: `https://${label}.${probeHost}:${probePort}/${path}?${qs.toString()}`,
+					probePort,
+					fallback443
+				};
 			}
 
-			async function resolveNodeIp(node, signal) {
+			function buildCfProbeUrl(ip, port, path, extraParams = {}) {
+				return buildCfProbeTarget(ip, port, path, extraParams).url;
+			}
+
+			async function resolveNodeIp(node, run = null) {
 				const clean = stripBrackets(node.address);
 				if (isIPv4Str(clean) || isIPv6Str(clean)) {
 					node.resolvedIp = clean;
@@ -4241,26 +4251,99 @@
 					return cached;
 				}
 				try {
-					const res = await fetch(`/admin/resolve?host=${encodeURIComponent(clean)}`, { signal, cache: 'no-store' });
-					const data = await res.json();
+					const { res, body: data } = await fetchWithAbortTimeout(
+						`/admin/resolve?host=${encodeURIComponent(clean)}`,
+						{ cache: 'no-store' },
+						4500,
+						run,
+						'json'
+					);
+					if (!res.ok) return null;
 					const ip = (data?.ipv4?.[0]) || (data?.ipv6?.[0]) || null;
 					state.dnsCache.set(clean, ip);
 					node.resolvedIp = ip;
 					return ip;
-				} catch {
+				} catch (err) {
+					if (run?.stopped) throw err;
 					return null;
 				}
 			}
 
-			async function fetchWithAbortTimeout(url, options = {}, timeoutMs = 4500, parentRun = null) {
+			async function fetchWithAbortTimeout(url, options = {}, timeoutMs = 4500, parentRun = null, bodyMode = 'none') {
 				const ctrl = new AbortController();
 				if (parentRun) {
-					if (parentRun.stopped) { ctrl.abort(); throw new Error('已取消'); }
+					if (parentRun.stopped) {
+						ctrl.abort();
+						throw Object.assign(new Error('已取消'), { name: 'AbortError' });
+					}
 					parentRun.controllers.add(ctrl);
 				}
-				const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+				let timedOut = false;
+				const timer = setTimeout(() => {
+					timedOut = true;
+					ctrl.abort();
+				}, timeoutMs);
+
+				let activeRes = null;
+				const cancelActiveBody = () => {
+					try { Promise.resolve(activeRes?.body?.cancel?.()).catch(() => { }); } catch { }
+				};
+				const makeAbortErr = () => Object.assign(
+					new Error(parentRun?.stopped ? '已取消' : (timedOut ? '请求超时' : '已取消')),
+					{ name: 'AbortError' }
+				);
+				const runWithAbort = (promise) => {
+					if (ctrl.signal.aborted) {
+						cancelActiveBody();
+						return Promise.reject(makeAbortErr());
+					}
+					return new Promise((resolve, reject) => {
+						const onAbort = () => {
+							cancelActiveBody();
+							reject(makeAbortErr());
+						};
+						ctrl.signal.addEventListener('abort', onAbort, { once: true });
+						Promise.resolve(promise).then(
+							(val) => {
+								ctrl.signal.removeEventListener('abort', onAbort);
+								resolve(val);
+							},
+							(err) => {
+								ctrl.signal.removeEventListener('abort', onAbort);
+								reject(ctrl.signal.aborted ? makeAbortErr() : err);
+							}
+						);
+					});
+				};
+
 				try {
-					return await fetch(url, { ...options, signal: ctrl.signal });
+					const t0 = performance.now();
+					const res = await runWithAbort(fetch(url, { ...options, signal: ctrl.signal }));
+					activeRes = res;
+					const headerMs = Math.max(1, Math.round(performance.now() - t0));
+
+					if (bodyMode === 'none') {
+						cancelActiveBody();
+						return { res, body: null, headerMs };
+					}
+					if (!res.ok) {
+						cancelActiveBody();
+						return { res, body: null, headerMs };
+					}
+
+					let body = null;
+					if (bodyMode === 'json') {
+						try {
+							body = await runWithAbort(res.json());
+						} catch (err) {
+							if (ctrl.signal.aborted || parentRun?.stopped) throw err;
+							body = {};
+						}
+					} else if (bodyMode === 'drain') {
+						await runWithAbort(res.arrayBuffer());
+					}
+					if (ctrl.signal.aborted || parentRun?.stopped) throw makeAbortErr();
+					return { res, body, headerMs };
 				} finally {
 					clearTimeout(timer);
 					if (parentRun) parentRun.controllers.delete(ctrl);
@@ -4282,13 +4365,14 @@
 						...n,
 						resolvedIp: (isIPv4Str(n.address) || isIPv6Str(n.address)) ? stripBrackets(n.address) : null,
 						colo: '',
-						latencyState: 'idle', // idle | testing | ok | failed
+						latencyState: 'idle', // idle | testing | ok | unverified | failed
 						latencyMs: null,
 						latencyMethod: '',
 						latencyError: '',
 						speedState: 'idle', // idle | testing | ok | failed
 						speedMBps: null,
 						speedMbps: null,
+						speedFallback443: false,
 						speedError: ''
 					}));
 					updateNodeStats();
@@ -4311,16 +4395,21 @@
 					: '—';
 
 				const alive = state.nodes.filter(n => n.latencyState === 'ok' && Number.isFinite(n.latencyMs));
-				const tested = state.nodes.filter(n => n.latencyState === 'ok' || n.latencyState === 'failed');
+				const unverified = state.nodes.filter(n => n.latencyState === 'unverified' && Number.isFinite(n.latencyMs));
+				const tested = state.nodes.filter(n => n.latencyState === 'ok' || n.latencyState === 'unverified' || n.latencyState === 'failed');
 				$('nsAlive').textContent = tested.length ? `${alive.length} / ${tested.length}` : '—';
 				if (alive.length) {
 					const avg = Math.round(alive.reduce((s, n) => s + n.latencyMs, 0) / alive.length);
-					$('nsAvgLatency').textContent = `平均延迟 ${avg} ms`;
+					$('nsAvgLatency').textContent = unverified.length
+						? `平均延迟 ${avg} ms（另有 ${unverified.length} 个仅测 443）`
+						: `平均延迟 ${avg} ms`;
 					const best = alive.reduce((a, b) => a.latencyMs <= b.latencyMs ? a : b);
 					$('nsBestLatency').textContent = `${best.latencyMs} ms`;
 					$('nsBestNode').textContent = [best.colo, best.name].filter(Boolean).join(' · ');
 				} else {
-					$('nsAvgLatency').textContent = tested.length ? '全部超时或不可达' : '尚未测延迟';
+					$('nsAvgLatency').textContent = unverified.length
+						? `${unverified.length} 个仅测 443（原端口未验）`
+						: (tested.length ? '全部超时或不可达' : '尚未测延迟');
 					$('nsBestLatency').textContent = '—';
 					$('nsBestNode').textContent = '—';
 				}
@@ -4335,6 +4424,11 @@
 					const cls = n.latencyMs <= 120 ? 'ok' : (n.latencyMs <= 260 ? 'warn' : 'danger');
 					const methodTag = n.latencyMethod ? `<div class="node-sub-meta">${escapeHtml(n.latencyMethod)}</div>` : '';
 					return `<span class="badge ${cls} mono">${n.latencyMs} ms</span>${methodTag}`;
+				}
+				if (n.latencyState === 'unverified' && Number.isFinite(n.latencyMs)) {
+					const methodTag = n.latencyMethod || '仅测 443 · 原端口未验';
+					const tip = `原端口 ${n.port} 未验证，仅测得同 IP 的 443 端口参考延迟，不会计入可用节点或导出`;
+					return `<span class="badge warn mono" title="${escapeHtml(tip)}">${n.latencyMs} ms</span><div class="node-sub-meta" title="${escapeHtml(tip)}">${escapeHtml(methodTag)}</div>`;
 				}
 				if (n.latencyState === 'failed') {
 					const reason = n.latencyError || '连接超时';
@@ -4351,7 +4445,13 @@
 				}
 				if (n.speedState === 'ok' && Number.isFinite(n.speedMBps)) {
 					const pct = Math.min(100, (n.speedMBps / 25) * 100);
-					return `<div class="speed-cell"><div class="speed-val">${n.speedMBps.toFixed(2)} MB/s</div><div class="node-sub-meta">${n.speedMbps.toFixed(1)} Mbps</div><div class="speed-bar"><i style="width:${pct.toFixed(0)}%"></i></div></div>`;
+					const subText = n.speedFallback443
+						? `${n.speedMbps.toFixed(1)} Mbps · 仅测 443`
+						: `${n.speedMbps.toFixed(1)} Mbps`;
+					const tip = n.speedFallback443
+						? `原端口 ${n.port} 非 CF TLS 端口，此速度为同 IP 的 443 端口参考值`
+						: '';
+					return `<div class="speed-cell" ${tip ? `title="${escapeHtml(tip)}"` : ''}><div class="speed-val">${n.speedMBps.toFixed(2)} MB/s</div><div class="node-sub-meta">${subText}</div><div class="speed-bar"><i style="width:${pct.toFixed(0)}%"></i></div></div>`;
 				}
 				if (n.speedState === 'failed') {
 					const reason = n.speedError || '测速失败';
@@ -4375,12 +4475,18 @@
 
 				if (sortBy === 'latency') {
 					rows = rows.slice().sort((a, b) => {
-						const la = a.latencyState === 'ok' ? a.latencyMs : Infinity;
-						const lb = b.latencyState === 'ok' ? b.latencyMs : Infinity;
+						const ra = a.latencyState === 'ok' ? 0 : (a.latencyState === 'unverified' ? 1 : 2);
+						const rb = b.latencyState === 'ok' ? 0 : (b.latencyState === 'unverified' ? 1 : 2);
+						if (ra !== rb) return ra - rb;
+						const la = (a.latencyState === 'ok' || a.latencyState === 'unverified') ? a.latencyMs : Infinity;
+						const lb = (b.latencyState === 'ok' || b.latencyState === 'unverified') ? b.latencyMs : Infinity;
 						return la - lb || a.index - b.index;
 					});
 				} else if (sortBy === 'speed') {
 					rows = rows.slice().sort((a, b) => {
+						const ra = a.speedState === 'ok' ? (a.speedFallback443 ? 1 : 0) : 2;
+						const rb = b.speedState === 'ok' ? (b.speedFallback443 ? 1 : 0) : 2;
+						if (ra !== rb) return ra - rb;
 						const sa = a.speedState === 'ok' ? a.speedMBps : -1;
 						const sb = b.speedState === 'ok' ? b.speedMBps : -1;
 						return sb - sa || a.index - b.index;
@@ -4458,122 +4564,195 @@
 				return msg.length > 22 ? msg.slice(0, 22) + '…' : msg;
 			}
 
+			async function probeCfWildcard(ip, port, run = null) {
+				const probeHost = getActiveProbeHost();
+				let lastErr = null;
+				let ipJsonHardFailed = false;
+
+				// 1) Try /ip.json directly unless this probe host already proved /ip.json unavailable
+				if (!state.ipJsonSkipHosts.has(probeHost)) {
+					try {
+						const target1 = buildCfProbeTarget(ip, port, 'ip.json');
+						const { res: res1, body: data1, headerMs: firstMs } = await fetchWithAbortTimeout(
+							target1.url,
+							{ method: 'GET', cache: 'no-store' },
+							4500,
+							run,
+							'json'
+						);
+						if (res1.ok) {
+							let colo = extractColoFromResponse(res1, data1);
+							// Optional warm-connection RTT sample on the already-established TLS socket
+							let finalMs = firstMs;
+							try {
+								const target2 = buildCfProbeTarget(ip, port, 'ip.json');
+								const { res: res2, body: data2, headerMs: warmMs } = await fetchWithAbortTimeout(
+									target2.url,
+									{ method: 'GET', cache: 'no-store' },
+									2500,
+									run,
+									'json'
+								);
+								if (res2.ok) {
+									finalMs = warmMs;
+									if (!colo) colo = extractColoFromResponse(res2, data2);
+								}
+							} catch (e2) {
+								if (run?.stopped) throw e2;
+							}
+							return {
+								result: {
+									ms: finalMs,
+									colo,
+									method: target1.fallback443 ? '仅测 443 · 原端口未验' : 'CF 实测',
+									portVerified: !target1.fallback443
+								},
+								lastErr: null
+							};
+						}
+						ipJsonHardFailed = true;
+						lastErr = new Error('HTTP ' + res1.status);
+					} catch (e) {
+						if (run?.stopped) throw e;
+						if (e?.name !== 'AbortError') ipJsonHardFailed = true;
+						lastErr = e;
+					}
+				}
+
+				// 2) Fallback on the exact same wildcard probe host via 1-byte /__down (matches speedtest endpoint)
+				try {
+					const downTarget = buildCfProbeTarget(ip, port, '__down', { bytes: '1' });
+					const { res, headerMs: firstMs } = await fetchWithAbortTimeout(
+						downTarget.url,
+						{ method: 'GET', cache: 'no-store' },
+						5000,
+						run,
+						'drain'
+					);
+					if (res.ok) {
+						let colo = extractColoFromResponse(res);
+						if (ipJsonHardFailed) state.ipJsonSkipHosts.add(probeHost);
+						// Optional warm-connection RTT sample on the already-open socket
+						let finalMs = firstMs;
+						try {
+							const downTarget2 = buildCfProbeTarget(ip, port, '__down', { bytes: '1' });
+							const { res: res2, headerMs: warmMs } = await fetchWithAbortTimeout(
+								downTarget2.url,
+								{ method: 'GET', cache: 'no-store' },
+								2500,
+								run,
+								'drain'
+							);
+							if (res2.ok) {
+								finalMs = warmMs;
+								if (!colo) colo = extractColoFromResponse(res2);
+							}
+						} catch (e2) {
+							if (run?.stopped) throw e2;
+						}
+						return {
+							result: {
+								ms: finalMs,
+								colo,
+								method: downTarget.fallback443 ? '仅测 443 · 原端口未验' : 'CF 测速域',
+								portVerified: !downTarget.fallback443
+							},
+							lastErr: null
+						};
+					}
+					lastErr = new Error('HTTP ' + res.status);
+				} catch (e) {
+					if (run?.stopped) throw e;
+					lastErr = e;
+				}
+
+				return { result: null, lastErr };
+			}
+
 			async function probeSingleLatency(node, run = null) {
 				const mode = $('probeModeSelect').value;
-				const port = node.port || '443';
+				const port = String(node.port || '443');
 				const cleanAddr = stripBrackets(node.address);
 				if (!cleanAddr) throw new Error('地址为空');
 				const isIp = isIPv4Str(cleanAddr) || isIPv6Str(cleanAddr);
 
-				// Mode 1: Worker TCP Ping
+				// Mode 1: Worker TCP Ping (always verifies the exact configured port)
 				if (mode === 'tcp') {
-					const res = await fetchWithAbortTimeout(`/admin/ping?host=${encodeURIComponent(cleanAddr)}&port=${encodeURIComponent(port)}`, { cache: 'no-store' }, 6000, run);
-					const data = await res.json();
-					if (!data.success) throw new Error(data.error || 'TCP 不可达');
-					return { ms: data.latency, colo: '', method: 'Worker TCP' };
+					const { res, body: data } = await fetchWithAbortTimeout(
+						`/admin/ping?host=${encodeURIComponent(cleanAddr)}&port=${encodeURIComponent(port)}`,
+						{ cache: 'no-store' },
+						6000,
+						run,
+						'json'
+					);
+					if (!res.ok) throw new Error('HTTP ' + res.status);
+					if (!data?.success) throw new Error(data?.error || 'TCP 不可达');
+					return { ms: data.latency, colo: '', method: 'Worker TCP', portVerified: true };
 				}
 
-				// Mode 2: Browser HTTPS handshake timing (no third-party domain)
+				// Mode 2: Browser HTTPS handshake timing (verifies the exact configured port)
 				if (mode === 'tls') {
 					if (isIp) throw new Error('纯 IP 请用 CF 模式');
-					const t0 = performance.now();
-					await fetchWithAbortTimeout(`https://${cleanAddr}:${port}/cdn-cgi/trace?_t=${Date.now()}`, {
-						method: 'HEAD', mode: 'no-cors', cache: 'no-store', referrerPolicy: 'no-referrer'
-					}, 5500, run);
-					return { ms: Math.max(1, Math.round(performance.now() - t0)), colo: '', method: 'HTTPS 握手' };
+					const { headerMs } = await fetchWithAbortTimeout(
+						`https://${cleanAddr}:${port}/cdn-cgi/trace?_t=${Date.now()}`,
+						{ method: 'HEAD', mode: 'no-cors', cache: 'no-store', referrerPolicy: 'no-referrer' },
+						5500,
+						run,
+						'none'
+					);
+					return { ms: headerMs, colo: '', method: 'HTTPS 握手', portVerified: true };
 				}
 
-				// Mode 3 (default): CF Edge Direct Probe (simple GET /ip.json -> warm RTT or /__down?bytes=1)
-				const ip = await resolveNodeIp(node);
-				const probeHost = getActiveProbeHost();
+				// Mode 3 (default): CF Edge Direct Probe
+				const ip = await resolveNodeIp(node, run);
+				const isCfTlsPort = CF_TLS_PORTS.has(port);
 				let lastErr = null;
-				let ipJsonHardFailed = false;
-				if (ip) {
-					// 1) Try /ip.json directly unless this probe host already proved /ip.json unavailable
-					if (!state.ipJsonSkipHosts.has(probeHost)) {
-						try {
-							const probeUrl = buildCfProbeUrl(ip, port, 'ip.json');
-							const t1 = performance.now();
-							const res1 = await fetchWithAbortTimeout(probeUrl, { method: 'GET', cache: 'no-store' }, 4500, run);
-							if (res1.ok) {
-								const firstMs = Math.max(1, Math.round(performance.now() - t1));
-								const data = await res1.json().catch(() => ({}));
-								let colo = extractColoFromResponse(res1, data);
-								// Optional warm-connection RTT sample on the already-established TLS socket
-								let finalMs = firstMs;
-								try {
-									const t2 = performance.now();
-									const res2 = await fetchWithAbortTimeout(buildCfProbeUrl(ip, port, 'ip.json'), { method: 'GET', cache: 'no-store' }, 2500, run);
-									if (res2.ok) {
-										finalMs = Math.max(1, Math.round(performance.now() - t2));
-										if (!colo) {
-											const d2 = await res2.json().catch(() => ({}));
-											colo = extractColoFromResponse(res2, d2);
-										}
-									}
-								} catch { }
-								return { ms: finalMs, colo, method: 'CF 实测' };
-							}
-							ipJsonHardFailed = true;
-							lastErr = new Error('HTTP ' + res1.status);
-						} catch (e) {
-							if (run?.stopped) throw e;
-							if (e?.name !== 'AbortError') ipJsonHardFailed = true;
-							lastErr = e;
-						}
-					}
 
-					// 2) Fallback on the exact same wildcard probe host via 1-byte /__down (matches speedtest endpoint)
-					try {
-						const downUrl = buildCfProbeUrl(ip, port, '__down', { bytes: '1' });
-						const t0 = performance.now();
-						const res = await fetchWithAbortTimeout(downUrl, { method: 'GET', cache: 'no-store' }, 5000, run);
-						if (res.ok) {
-							const firstMs = Math.max(1, Math.round(performance.now() - t0));
-							let colo = extractColoFromResponse(res);
-							try { await res.arrayBuffer(); } catch { }
-							if (ipJsonHardFailed) state.ipJsonSkipHosts.add(probeHost);
-							// Optional warm-connection RTT sample on the already-open socket
-							let finalMs = firstMs;
-							try {
-								const t2 = performance.now();
-								const res2 = await fetchWithAbortTimeout(buildCfProbeUrl(ip, port, '__down', { bytes: '1' }), { method: 'GET', cache: 'no-store' }, 2500, run);
-								if (res2.ok) {
-									finalMs = Math.max(1, Math.round(performance.now() - t2));
-									if (!colo) colo = extractColoFromResponse(res2);
-									try { await res2.arrayBuffer(); } catch { }
-								}
-							} catch { }
-							return { ms: finalMs, colo, method: 'CF 测速域' };
-						}
-						lastErr = new Error('HTTP ' + res.status);
-					} catch (e) {
-						if (run?.stopped) throw e;
-						lastErr = e;
-					}
+				// 1) Exact-port CF wildcard probe when node uses a CF TLS port
+				if (ip && isCfTlsPort) {
+					const probe = await probeCfWildcard(ip, port, run);
+					if (probe.result) return probe.result;
+					if (probe.lastErr) lastErr = probe.lastErr;
 				}
 
-				// Fallback 3: Direct browser HTTPS handshake for domain nodes
+				// 2) Direct browser HTTPS handshake on exact port for domain nodes
 				if (!isIp) {
 					try {
-						const t0 = performance.now();
-						await fetchWithAbortTimeout(`https://${cleanAddr}:${port}/cdn-cgi/trace?_t=${Date.now()}`, {
-							method: 'HEAD', mode: 'no-cors', cache: 'no-store', referrerPolicy: 'no-referrer'
-						}, 5000, run);
-						return { ms: Math.max(1, Math.round(performance.now() - t0)), colo: '', method: 'HTTPS 握手' };
+						const { headerMs } = await fetchWithAbortTimeout(
+							`https://${cleanAddr}:${port}/cdn-cgi/trace?_t=${Date.now()}`,
+							{ method: 'HEAD', mode: 'no-cors', cache: 'no-store', referrerPolicy: 'no-referrer' },
+							5000,
+							run,
+							'none'
+						);
+						return { ms: headerMs, colo: '', method: 'HTTPS 握手', portVerified: true };
 					} catch (e) {
 						if (run?.stopped) throw e;
 						lastErr = e;
 					}
 				}
 
-				// Fallback 4: Worker edge TCP ping (primarily for external non-CF nodes)
+				// 3) Worker edge TCP ping on exact port for external non-CF nodes
 				if (node.isExternal) {
-					const res = await fetchWithAbortTimeout(`/admin/ping?host=${encodeURIComponent(cleanAddr)}&port=${encodeURIComponent(port)}`, { cache: 'no-store' }, 5000, run);
-					const data = await res.json();
-					if (data && data.success) {
-						return { ms: data.latency, colo: '', method: 'Worker TCP' };
+					const { res, body: data } = await fetchWithAbortTimeout(
+						`/admin/ping?host=${encodeURIComponent(cleanAddr)}&port=${encodeURIComponent(port)}`,
+						{ cache: 'no-store' },
+						5000,
+						run,
+						'json'
+					);
+					if (res.ok && data?.success) {
+						return { ms: data.latency, colo: '', method: 'Worker TCP', portVerified: true };
 					}
+					if (!res.ok) lastErr = new Error('HTTP ' + res.status);
+					else if (data?.error) lastErr = new Error(data.error);
+				}
+
+				// 4) Reference-only 443 probe for non-TLS CF ports (never marks original port available/exportable)
+				if (ip && !isCfTlsPort && !node.isExternal) {
+					const probe = await probeCfWildcard(ip, port, run);
+					if (probe.result) return probe.result;
+					if (probe.lastErr) lastErr = probe.lastErr;
 				}
 
 				throw lastErr || new Error('连接超时');
@@ -4587,9 +4766,10 @@
 				try {
 					const r = await probeSingleLatency(node, run);
 					if (run?.stopped) { node.latencyState = 'idle'; return; }
-					node.latencyState = 'ok';
+					node.latencyState = r.portVerified === false ? 'unverified' : 'ok';
 					node.latencyMs = r.ms;
 					node.latencyMethod = r.method;
+					node.latencyError = '';
 					if (r.colo) node.colo = r.colo;
 				} catch (err) {
 					node.latencyState = run?.stopped ? 'idle' : 'failed';
@@ -4611,6 +4791,11 @@
 				const tReq = performance.now();
 				let ttfb = 0, totalBytes = 0, tStart = 0, colo = '';
 				let ticker = null;
+				let activeReader = null;
+				const onAbort = () => {
+					try { Promise.resolve(activeReader?.cancel?.()).catch(() => { }); } catch { }
+				};
+				ctrl.signal.addEventListener('abort', onAbort, { once: true });
 
 				const calcMBps = () => {
 					const sec = Math.max(0.05, (performance.now() - tStart) / 1000);
@@ -4629,6 +4814,7 @@
 
 					if (res.body && res.body.getReader) {
 						const reader = res.body.getReader();
+						activeReader = reader;
 						while (true) {
 							const { done, value } = await reader.read();
 							if (done) break;
@@ -4646,6 +4832,7 @@
 					if (!timedOut || totalBytes === 0) throw err;
 				} finally {
 					clearTimeout(timer);
+					ctrl.signal.removeEventListener('abort', onAbort);
 					if (ticker) clearInterval(ticker);
 					if (run) run.controllers.delete(ctrl);
 				}
@@ -4659,18 +4846,24 @@
 				if (node.speedState === 'testing') return;
 				node.speedState = 'testing';
 				node.speedMBps = null;
+				node.speedFallback443 = false;
 				node.speedError = '';
 				renderNodesTable();
 				try {
 					const cleanAddr = stripBrackets(node.address);
 					const selfHost = (state.config?.HOST || location.hostname).toLowerCase();
+					const selfPort = String(location.port || '443');
+					const nodePort = String(node.port || '443');
 					let url = '';
-					if (cleanAddr.toLowerCase() === selfHost || cleanAddr === location.hostname) {
+					let fallback443 = false;
+					if ((cleanAddr.toLowerCase() === selfHost || cleanAddr === location.hostname) && nodePort === selfPort) {
 						url = `/admin/speedtest?bytes=10000000&_t=${Date.now()}`;
 					} else {
-						const ip = await resolveNodeIp(node);
+						const ip = await resolveNodeIp(node, run);
 						if (!ip) throw new Error('无法解析 IP');
-						url = buildCfProbeUrl(ip, node.port || '443', '__down', { bytes: '10000000' });
+						const target = buildCfProbeTarget(ip, nodePort, '__down', { bytes: '10000000' });
+						url = target.url;
+						fallback443 = target.fallback443;
 					}
 					const res = await probeDownloadStream(url, 8000, run, (liveMBps) => {
 						node.speedMBps = liveMBps;
@@ -4681,11 +4874,12 @@
 					node.speedState = 'ok';
 					node.speedMBps = res.speedMBps;
 					node.speedMbps = res.speedMbps;
+					node.speedFallback443 = fallback443;
 					if (res.colo && !node.colo) node.colo = res.colo;
 					if (node.latencyState !== 'ok' && res.ttfb) {
-						node.latencyState = 'ok';
+						node.latencyState = fallback443 ? 'unverified' : 'ok';
 						node.latencyMs = res.ttfb;
-						node.latencyMethod = '测速 TTFB';
+						node.latencyMethod = fallback443 ? '仅测 443 · TTFB' : '测速 TTFB';
 						node.latencyError = '';
 					}
 				} catch (err) {
@@ -4741,11 +4935,16 @@
 					$('btnTestAllLatency').textContent = '全部测延迟';
 					$('btnTestAllLatency').className = 'btn btn-primary';
 					const okCount = state.nodes.filter(n => n.latencyState === 'ok').length;
-					$('probeStatusText').textContent = `延迟测试完成 · ${okCount} / ${run.total} 可用`;
+					const unverifiedCount = state.nodes.filter(n => n.latencyState === 'unverified').length;
+					$('probeStatusText').textContent = unverifiedCount
+						? `延迟测试完成 · ${okCount} / ${run.total} 可用（${unverifiedCount} 个仅测 443）`
+						: `延迟测试完成 · ${okCount} / ${run.total} 可用`;
 					const curMode = $('probeModeSelect').value;
 					const hasIpNode = state.nodes.some(n => isIPv4Str(n.address) || isIPv6Str(n.address));
-					if (okCount === 0 && curMode !== 'cf' && hasIpNode) {
+					if (okCount === 0 && unverifiedCount === 0 && curMode !== 'cf' && hasIpNode) {
 						toast('纯 CF IP 节点不支持当前测速方式，请切回「浏览器直测 CF 节点」', 'warn');
+					} else if (unverifiedCount > 0) {
+						toast(`延迟测试完成：${okCount} 个可用，${unverifiedCount} 个仅测 443（原端口未验）`, okCount ? 'ok' : 'warn');
 					} else {
 						toast(`延迟测试完成：${okCount} / ${run.total} 个节点可用`, okCount ? 'ok' : 'warn');
 					}
