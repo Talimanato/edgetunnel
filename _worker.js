@@ -246,6 +246,61 @@ export default {
 							检测代理响应 = { success: false, error: err.message, proxy: 代理协议 + "://" + 代理参数, responseTime: Date.now() - startTime };
 						}
 						return new Response(JSON.stringify(检测代理响应, null, 2), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+					} else if (访问路径 === 'admin/speedtest') {// 本机 Worker 下载测速流
+						const reqBytes = Number(url.searchParams.get('bytes')) || 10_000_000;
+						const totalBytes = Math.min(25_000_000, Math.max(65_536, Math.floor(reqBytes)));
+						const chunkSize = 32_768;
+						const chunk = new Uint8Array(chunkSize);
+						crypto.getRandomValues(chunk);
+						let remaining = totalBytes;
+						const stream = new ReadableStream({
+							pull(controller) {
+								if (remaining <= 0) {
+									controller.close();
+									return;
+								}
+								const n = Math.min(chunkSize, remaining);
+								controller.enqueue(n === chunkSize ? chunk : chunk.subarray(0, n));
+								remaining -= n;
+							}
+						});
+						return new Response(stream, {
+							status: 200,
+							headers: {
+								'Content-Type': 'application/octet-stream',
+								'Content-Length': String(totalBytes),
+								'Cache-Control': 'no-store, no-cache, must-revalidate'
+							}
+						});
+					} else if (访问路径 === 'admin/resolve') {// DoH 解析节点域名 IP（用于浏览器直测 CF 边缘节点）
+						const targetHost = (url.searchParams.get('host') || '').trim().replace(/^\[|\]$/g, '');
+						if (!targetHost) return new Response(JSON.stringify({ success: false, error: '缺少 host 参数' }), { status: 400, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+						try {
+							const [aRecs, aaaaRecs] = await Promise.all([DoH查询(targetHost, 'A'), DoH查询(targetHost, 'AAAA')]);
+							const ipv4 = [...new Set(aRecs.filter(r => r.type === 1 && typeof r.data === 'string' && isIPv4(r.data)).map(r => r.data))];
+							const ipv6 = [...new Set(aaaaRecs.filter(r => r.type === 28 && typeof r.data === 'string' && isIPHostname(r.data)).map(r => r.data))];
+							return new Response(JSON.stringify({ success: true, host: targetHost, ipv4, ipv6 }), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-store' } });
+						} catch (err) {
+							return new Response(JSON.stringify({ success: false, error: err.message }), { status: 500, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+						}
+					} else if (访问路径 === 'admin/ping') {// 节点 TCP 端口探活（由 Worker 边缘发起）
+						const targetHost = (url.searchParams.get('host') || '').trim().replace(/^\[|\]$/g, '');
+						const targetPort = parseInt(url.searchParams.get('port') || '443', 10);
+						if (!targetHost || !Number.isFinite(targetPort) || targetPort < 1 || targetPort > 65535) {
+							return new Response(JSON.stringify({ success: false, error: '无效的 host 或 port' }), { status: 400, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+						}
+						const start = Date.now();
+						let sock = null;
+						try {
+							const TCP连接 = 创建请求TCP连接器(request);
+							sock = TCP连接({ hostname: targetHost, port: targetPort });
+							await withTimeout(sock.opened, 5000, 'TCP 连接超时');
+							return new Response(JSON.stringify({ success: true, host: targetHost, port: targetPort, latency: Math.max(1, Date.now() - start) }), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-store' } });
+						} catch (err) {
+							return new Response(JSON.stringify({ success: false, host: targetHost, port: targetPort, latency: Math.max(1, Date.now() - start), error: err.message }), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-store' } });
+						} finally {
+							try { await sock?.close?.(); } catch (e) { }
+						}
 					}
 
 					config_JSON = await 读取config_JSON(env, host, userID, UA);
@@ -336,6 +391,155 @@ export default {
 						return new Response(本地优选IP, { status: 200, headers: { 'Content-Type': 'text/plain;charset=utf-8', 'asn': request.cf.asn } });
 					} else if (访问路径 === 'admin/cf.json') {// CF配置文件
 						return new Response(JSON.stringify(request.cf, null, 2), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+					} else if (访问路径 === 'admin/nodes.json') {// 返回当前订阅下发的完整节点列表（不触发 Get_SUB 日志/TG 推送）
+						try {
+							const TLS分片参数 = config_JSON.TLS分片 == 'Shadowrocket' ? `&fragment=${encodeURIComponent('1,40-60,30-50,tlshello')}` : config_JSON.TLS分片 == 'Happ' ? `&fragment=${encodeURIComponent('3,1,tlshello')}` : '';
+							let 完整优选IP = [], 其他节点列表 = [], 反代IP池 = [];
+							const 节点来源 = config_JSON.优选订阅生成.local === false
+								? 'generator'
+								: (config_JSON.优选订阅生成.本地IP库.随机IP ? 'random' : 'custom');
+
+							if (config_JSON.优选订阅生成.local) {
+								const kvAdd = !config_JSON.优选订阅生成.本地IP库.随机IP ? await env.KV.get('ADD.txt') : null;
+								const 完整优选列表 = (!config_JSON.优选订阅生成.本地IP库.随机IP && kvAdd)
+									? await 整理成数组(kvAdd)
+									: (await 生成随机IP(request, config_JSON.优选订阅生成.本地IP库.随机数量, config_JSON.优选订阅生成.本地IP库.指定端口))[0];
+								const 优选API = [], 优选IP = [], 其他节点 = [];
+								for (const 元素 of 完整优选列表) {
+									if (元素.toLowerCase().startsWith('sub://')) {
+										优选API.push(元素);
+									} else {
+										const 备注位置 = 元素.indexOf('#');
+										const 地址部分 = 备注位置 > -1 ? 元素.slice(0, 备注位置) : 元素;
+										const 备注部分 = 备注位置 > -1 ? 元素.slice(备注位置) : '';
+										const subMatch = 元素.match(/sub\s*=\s*([^\s&#]+)/i);
+										if (subMatch && subMatch[1].trim().includes('.')) {
+											const 优选IP作为反代IP = 元素.toLowerCase().includes('proxyip=true');
+											优选API.push('sub://' + subMatch[1].trim() + (优选IP作为反代IP ? '?proxyip=true' : '') + (元素.includes('#') ? ('#' + 元素.split('#')[1]) : ''));
+										} else if (地址部分.toLowerCase().startsWith('https://')) {
+											优选API.push(元素);
+										} else if (地址部分.toLowerCase().includes('://')) {
+											if (元素.includes('#')) {
+												const 地址备注分离 = 元素.split('#');
+												其他节点.push(地址备注分离[0] + '#' + encodeURIComponent(decodeURIComponent(地址备注分离[1])));
+											} else 其他节点.push(元素);
+										} else {
+											if (地址部分.includes('*')) 优选IP.push(替换星号为随机字符(地址部分) + 备注部分);
+											else 优选IP.push(元素);
+										}
+									}
+								}
+								const 请求优选API内容 = await 请求优选API(优选API, '443');
+								其他节点列表 = [...new Set(其他节点.concat(请求优选API内容[1]))];
+								反代IP池 = 请求优选API内容[3] || [];
+								完整优选IP = [...new Set(优选IP.concat(请求优选API内容[0]))];
+							} else if (config_JSON.优选订阅生成.SUB) {
+								const [优选生成器IP数组, 优选生成器其他节点] = await 获取优选订阅生成器数据(config_JSON.优选订阅生成.SUB);
+								完整优选IP = 完整优选IP.concat(优选生成器IP数组);
+								if (优选生成器其他节点) 其他节点列表 = 优选生成器其他节点.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+							}
+
+							const ECHLINK参数 = config_JSON.ECH ? `&ech=${encodeURIComponent((config_JSON.ECHConfig.SNI ? config_JSON.ECHConfig.SNI + '+' : '') + config_JSON.ECHConfig.DNS)}` : '';
+							const { type: 传输协议, 路径字段名, 域名字段名 } = 获取传输协议配置(config_JSON);
+							const 协议类型 = config_JSON.协议类型;
+							const 打乱后HOSTS = Array.isArray(config_JSON.HOSTS) && config_JSON.HOSTS.length ? [...config_JSON.HOSTS] : [host];
+							const regex = /^(\[[\da-fA-F:]+\]|[\d.]+|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)*)(?::(\d+))?(?:#(.+))?$/;
+
+							const nodes = [];
+							// 1. 解析外部汇聚节点链接
+							for (const rawLink of 其他节点列表) {
+								if (!rawLink) continue;
+								const protoMatch = rawLink.match(/^([a-z][a-z0-9+\-.]*):\/\//i);
+								const proto = protoMatch ? protoMatch[1].toLowerCase() : 'node';
+								let name = rawLink.includes('#') ? rawLink.slice(rawLink.indexOf('#') + 1) : proto.toUpperCase();
+								try { name = decodeURIComponent(name); } catch (e) { }
+								let addr = '', port = '443';
+								const hostPortMatch = rawLink.match(/@(\[[^\]]+\]|[^:/?#]+)(?::(\d+))?/);
+								if (hostPortMatch) {
+									addr = hostPortMatch[1];
+									port = hostPortMatch[2] || '443';
+								}
+								nodes.push({
+									index: nodes.length + 1,
+									name,
+									address: addr,
+									port,
+									host: addr,
+									protocol: proto,
+									transport: 'external',
+									isExternal: true,
+									chainProxy: null,
+									rawEntry: rawLink,
+									link: rawLink
+								});
+							}
+
+							// 2. 构建当前 Worker 的优选节点列表
+							完整优选IP.forEach((原始地址, i) => {
+								const match = 原始地址.match(regex);
+								if (!match) return;
+								const 节点地址 = match[1];
+								let 节点端口 = match[2] || '443';
+								let 节点备注 = match[3] || 节点地址;
+								let 完整节点路径 = config_JSON.完整节点路径;
+								let 链式标识 = null;
+
+								const 链式代理匹配 = 节点备注.match(/\$(socks5|http|https|turn|sstp):\/\/([^#\s]+)/i);
+								if (链式代理匹配) {
+									try {
+										const 代理协议 = 链式代理匹配[1].toLowerCase(), 代理参数 = 链式代理匹配[2];
+										const 链式代理数据 = { type: 代理协议, ...获取SOCKS5账号(代理参数, 获取代理默认端口(代理协议)) };
+										完整节点路径 = `/video/${base64SecretEncode(JSON.stringify(链式代理数据), userID) + (config_JSON.启用0RTT ? '?ed=2560' : '')}`;
+										节点备注 = 节点备注.replace(链式代理匹配[0], '').trim() || 节点地址;
+										链式标识 = `${代理协议.toUpperCase()} 链式`;
+									} catch (e) { }
+								} else if (反代IP池.length > 0) {
+									const 匹配到的反代IP = 反代IP池.find(p => p.includes(节点地址));
+									if (匹配到的反代IP) 完整节点路径 = (`${config_JSON.PATH}/proxyip=${匹配到的反代IP}`).replace(/\/\//g, '/') + (config_JSON.启用0RTT ? '?ed=2560' : '');
+								}
+
+								const 当前HOST = 替换星号为随机字符(打乱后HOSTS[i % 打乱后HOSTS.length]);
+								let link = '';
+								if (协议类型 === 'ss') {
+									if (!config_JSON.SS.TLS) {
+										const TLS端口 = [443, 2053, 2083, 2087, 2096, 8443];
+										const NOTLS端口 = [80, 2052, 2082, 2086, 2095, 8080];
+										节点端口 = String(NOTLS端口[TLS端口.indexOf(Number(节点端口))] ?? 节点端口);
+									}
+									let ssPath = (完整节点路径.includes('?') ? 完整节点路径.replace('?', '?enc=' + config_JSON.SS.加密方式 + '&') : (完整节点路径 + '?enc=' + config_JSON.SS.加密方式)).replace(/([=,])/g, '\\$1') + ';mux=0';
+									link = `${协议类型}://${btoa(config_JSON.SS.加密方式 + ':' + config_JSON.UUID)}@${节点地址}:${节点端口}?${'plu' + 'gin='}${'v' + '2'}${encodeURIComponent('ray' + '-plugin' + ';mode=websocket;host=' + 当前HOST + ';path=' + (config_JSON.随机路径 ? 随机路径(ssPath) : ssPath) + (config_JSON.SS.TLS ? ';tls' : '')) + ECHLINK参数 + TLS分片参数}#${encodeURIComponent(节点备注)}`;
+								} else {
+									const 传输路径参数值 = 获取传输路径参数值(config_JSON, 完整节点路径, false);
+									link = `${协议类型}://${config_JSON.UUID}@${节点地址}:${节点端口}?security=tls&type=${传输协议 + ECHLINK参数}&${域名字段名}=${当前HOST}&fp=${config_JSON.Fingerprint}&sni=${当前HOST}&${路径字段名}=${encodeURIComponent(传输路径参数值) + TLS分片参数}&encryption=none&alpn=${encodeURIComponent(config_JSON.ALPN)}#${encodeURIComponent(节点备注)}`;
+								}
+
+								nodes.push({
+									index: nodes.length + 1,
+									name: 节点备注,
+									address: 节点地址,
+									port: 节点端口,
+									host: 当前HOST,
+									protocol: 协议类型,
+									transport: 协议类型 === 'ss' ? 'ws' : (config_JSON.传输协议 || 'ws'),
+									isExternal: false,
+									chainProxy: 链式标识,
+									rawEntry: 原始地址,
+									link
+								});
+							});
+
+							return new Response(JSON.stringify({
+								success: true,
+								source: 节点来源,
+								protocol: 协议类型,
+								transport: 协议类型 === 'ss' ? 'ws' : (config_JSON.传输协议 || 'ws'),
+								host,
+								total: nodes.length,
+								nodes
+							}), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8', 'Cache-Control': 'no-store' } });
+						} catch (err) {
+							return new Response(JSON.stringify({ success: false, error: err.message, nodes: [] }), { status: 500, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+						}
 					}
 
 					ctx.waitUntil(请求日志记录(env, request, 访问IP, 'Admin_Login', config_JSON));

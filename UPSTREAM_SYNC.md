@@ -51,3 +51,5 @@
    - `_worker.js` 中 `api/v1/session`、`api/v1/ws`、`/?bridge=` 分支增加了 `管理员密码 && (...)` 判断，防止未配置 `ADMIN` 时使用可预测密钥。
 4. **移除自动同步工作流**：
    - 已删除 `.github/workflows/sync.yml`，避免自动同步覆盖或冲突。以后手动移植上游功能完成后，请同步更新本文件的基线 Commit 与日期。
+5. **后台节点列表与测速接口**：
+   - `_worker.js` 在管理员 Cookie 鉴权保护下新增了 4 个接口：`/admin/nodes.json`（返回当前订阅下发的完整节点结构列表，不触发 `Get_SUB` 日志/TG 推送）、`/admin/speedtest`（本机 Worker 10 MB 随机字节下载测速流）、`/admin/resolve`（DoH 域名解析）与 `/admin/ping`（Worker 边缘 TCP 探活），供 `ui/admin/index.html` 的「节点与测速」分页调用。
